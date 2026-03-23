@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>BREATH FIELD | 4-7-8</title>
+    <style>
+        /* * DESIGN TOKENS & RESET 
+         */
+        :root {
+            --glass-bg: rgba(20, 20, 25, 0.4);
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --glass-highlight: rgba(255, 255, 255, 0.15);
+            --text-main: rgba(255, 255, 255, 0.95);
+            --text-dim: rgba(255, 255, 255, 0.5);
+            --font-stack: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, sans-serif;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        
+        body, html {
+            width: 100%; height: 100%;
+            background-color: #050508;
+            color: var(--text-main);
+            font-family: var(--font-stack);
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        /* * WEBGL CANVAS BACKGROUND
+         */
+        #glcanvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            z-index: 0;
+            opacity: 0;
+            transition: opacity 2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        /* WebGL Fallback Gradient */
+        .fallback-bg {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: radial-gradient(circle at 50% 50%, #1a2a40 0%, #050508 100%);
+            z-index: -1;
+        }
+
+        /* * UI LAYER (GLASSMORPHISM)
+         */
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            pointer-events: none;
+        }
+
+        .glass-orb {
+            position: relative;
+            width: 280px; height: 280px;
+            border-radius: 50%;
+            background: var(--glass-bg);
+            backdrop-filter: blur(32px) saturate(150%);
+            -webkit-backdrop-filter: blur(32px) saturate(150%);
+            border: 1px solid var(--glass-border);
+            box-shadow: 
+                0 32px 64px -16px rgba(0,0,0,0.5),
+                inset 0 2px 4px var(--glass-highlight);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            pointer-events: auto;
+            transform: scale(0.95);
+            opacity: 0;
+            transition: transform 1.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 1.5s ease;
+        }
+
+        .glass-orb.active {
+            transform: scale(1);
+            opacity: 1;
+        }
+
+        /* Progress Ring */
+        .ring-container {
+            position: absolute;
+            top: -10px; left: -10px;
+            width: 300px; height: 300px;
+            pointer-events: none;
+            transform: rotate(-90deg);
+        }
+
+        .ring-track {
+            fill: none;
+            stroke: rgba(255,255,255,0.03);
+            stroke-width: 4;
+        }
+
+        .ring-progress {
+            fill: none;
+            stroke: rgba(255,255,255,0.8);
+            stroke-width: 4;
+            stroke-linecap: round;
+            stroke-dasharray: 911; /* 2 * pi * r (145) */
+            stroke-dashoffset: 911;
+            transition: stroke-dashoffset 0.1s linear, stroke 0.5s ease;
+            filter: drop-shadow(0 0 12px rgba(255,255,255,0.4));
+        }
+
+        /* Typography */
+        .phase-label {
+            font-size: 2.5rem;
+            font-weight: 300;
+            letter-spacing: -0.02em;
+            margin-bottom: 8px;
+            text-transform: capitalize;
+            transform: translateY(0);
+            transition: opacity 0.4s ease, transform 0.4s ease;
+        }
+
+        .timer {
+            font-size: 1.25rem;
+            font-weight: 400;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-dim);
+            letter-spacing: 0.1em;
+        }
+
+        .cycle-counter {
+            position: absolute;
+            bottom: -60px;
+            font-size: 0.85rem;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            color: var(--text-dim);
+        }
+
+        /* Start Button */
+        #init-btn {
+            position: absolute;
+            bottom: 15%;
+            padding: 16px 40px;
+            border-radius: 100px;
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            color: var(--text-main);
+            font-size: 0.9rem;
+            letter-spacing: 0.1em;
+            cursor: pointer;
+            pointer-events: auto;
+            transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+            text-transform: uppercase;
+        }
+
+        #init-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateY(-2px);
+        }
+
+        #init-btn:active {
+            transform: translateY(2px) scale(0.98);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="fallback-bg"></div>
+    <canvas id="glcanvas"></canvas>
+
+    <div id="ui-layer">
+        <div class="glass-orb" id="orb">
+            <svg class="ring-container" viewBox="0 0 300 300">
+                <circle class="ring-track" cx="150" cy="150" r="145"></circle>
+                <circle class="ring-progress" id="progress-ring" cx="150" cy="150" r="145"></circle>
+            </svg>
+            <div class="phase-label" id="phase-txt">Ready</div>
+            <div class="timer" id="timer-txt">0.0</div>
+            <div class="cycle-counter" id="cycle-txt">Cycle 0/4</div>
+        </div>
+        
+        <button id="init-btn">Begin Journey</button>
+    </div>
+
+    <!-- GLSL SHADERS -->
+    <script type="x-shader/x-vertex" id="vertex-shader">
+        attribute vec2 a_position;
+        void main() {
+            gl_Position = vec4(a_position, 0.0, 1.0);
+        }
+    </script>
+
+    <script type="x-shader/x-fragment" id="fragment-shader">
+        precision mediump float;
+        uniform vec2 u_resolution;
+        uniform float u_time;
+        uniform float u_breath; // 0.0 (empty) to 1.0 (full)
+        uniform vec3 u_color_low;
+        uniform vec3 u_color_high;
+
+        // Simplex 2D noise
+        vec3 permute(vec3 x) { return mod(((x*34.0)+1.0)*x, 289.0); }
+        float snoise(vec2 v){
+            const vec4 C = vec4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
+            vec2 i  = floor(v + dot(v, C.yy) );
+            vec2 x0 = v -   i + dot(i, C.xx);
+            vec2 i1;
+            i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+            vec4 x12 = x0.xyxy + C.xxzz;
+            x12.xy -= i1;
+            i = mod(i, 289.0);
+            vec3 p = permute( permute( i.y + vec3(0.0, i1.y, 1.0 )) + i.x + vec3(0.0, i1.x, 1.0 ));
+            vec3 m = max(0.5 - vec3(dot(x0,x0), dot(x12.xy,x12.xy), dot(x12.zw,x12.zw)), 0.0);
+            m = m*m;
+            m = m*m;
+            vec3 x = 2.0 * fract(p * C.www) - 1.0;
+            vec3 h = abs(x) - 0.5;
+            vec3 ox = floor(x + 0.5);
+            vec3 a0 = x - ox;
+            m *= 1.79284291400159 - 0.85373472095314 * ( a0*a0 + h*h );
+            vec3 g;
+            g.x  = a0.x  * x0.x  + h.x  * x0.y;
+            g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+            return 130.0 * dot(m, g);
+        }
+
+        void main() {
+            vec2 st = gl_FragCoord.xy / u_resolution.xy;
+            st.x *= u_resolution.x / u_resolution.y;
+
+            // Fluid vertical movement based on breath phase
+            float vertical_shift = u_breath * 0.5;
+            vec2 pos = vec2(st.x * 2.0, st.y * 3.0 - u_time * 0.1 - vertical_shift);
+
+            // Layered noise for aurora curtains
+            float n = snoise(pos + vec2(u_time * 0.05, 0.0)) * 0.5 + 0.5;
+            n += snoise(pos * 2.0 - vec2(u_time * 0.1, 0.0)) * 0.25;
+            
+            // Masking and shaping the curtain
+            float curtain = smoothstep(0.1, 0.8, n);
+            curtain *= smoothstep(1.0, 0.0, st.y - (u_breath * 0.4 + 0.2)); // Rises and falls
+            curtain *= smoothstep(0.0, 0.2, st.y); // Fade bottom
+
+            // Color interpolation based on breath
+            vec3 color = mix(u_color_low, u_color_high, u_breath);
+            
+            // Add depth and glow
+            vec3 final_color = mix(vec3(0.02, 0.02, 0.04), color, curtain * (0.5 + u_breath * 0.5));
+            
+            gl_FragColor = vec4(final_color, 1.0);
+        }
+    </script>
+
+    <!-- CORE LOGIC -->
+    <script>
+        /**
+         * FORENSIC BUILD: BREATH FIELD
+         * Architecture: State Machine -> Interpolator -> (WebGL + WebAudio + DOM)
+         * Dependency: Vanilla Only.
+         */
+
+        class Engine {
+            constructor() {
+                this.state = {
+                    phase: 'IDLE', // IDLE, INHALE, HOLD, EXHALE
+                    timeInPhase: 0,
+                    cycle: 0,
+                    maxCycles: 4,
+                    breathValue: 0, // 0 to 1 smooth interpolated value
+                    targetBreath: 0
+                };
+
+                this.config = {
+                    INHALE: 4.0,
+                    HOLD: 7.0,
+                    EXHALE: 8.0
+                };
+
+                this.audio = new AudioEngine();
+                this.gl = new GLEngine();
+                this.ui = new UIEngine();
+
+                this.lastTime = 0;
+                this.isRunning = false;
+
+                this.bindEvents();
+            }
+
+            bindEvents() {
+                document.getElementById('init-btn').addEventListener('click', (e) => {
+                    e.target.style.opacity = '0';
+                    e.target.style.pointerEvents = 'none';
+                    this.start();
+                });
+            }
+
+            start() {
+                if (this.isRunning) return;
+                this.isRunning = true;
+                this.audio.init();
+                this.gl.canvas.style.opacity = '1';
+                this.ui.showOrb();
+                
+                this.setPhase('INHALE');
+                this.lastTime = performance.now();
+                requestAnimationFrame((t) => this.loop(t));
+            }
+
+            setPhase(newPhase) {
+                this.state.phase = newPhase;
+                this.state.timeInPhase = 0;
+
+                if (newPhase === 'INHALE') {
+                    this.state.cycle++;
+                    this.state.targetBreath = 1.0;
+                    this.ui.updateRingColor('rgba(116, 245, 161, 0.8)'); // Soft mint
+                    this.gl.setTargetColors([0.1, 0.4, 0.5], [0.4, 0.9, 0.6]);
+                } 
+                else if (newPhase === 'HOLD') {
+                    this.state.targetBreath = 1.0;
+                    this.ui.updateRingColor('rgba(128, 130, 248, 0.8)'); // Soft violet
+                    this.gl.setTargetColors([0.2, 0.2, 0.6], [0.5, 0.5, 0.9]);
+                } 
+                else if (newPhase === 'EXHALE') {
+                    this.state.targetBreath = 0.0;
+                    this.ui.updateRingColor('rgba(255, 255, 255, 0.3)'); // Dim white
+                    this.gl.setTargetColors([0.1, 0.1, 0.3], [0.3, 0.1, 0.5]);
+                }
+
+                this.ui.updateLabels(newPhase, this.state.cycle, this.state.maxCycles);
+            }
+
+            loop(currentTime) {
+                const dt = (currentTime - this.lastTime) / 1000.0;
+                this.lastTime = currentTime;
+
+                if (this.state.phase !== 'IDLE') {
+                    this.state.timeInPhase += dt;
+                    let duration = this.config[this.state.phase];
+                    let progress = Math.min(this.state.timeInPhase / duration, 1.0);
+
+                    // Smooth step interpolation for visual breath value
+                    let easeProgress = progress * progress * (3.0 - 2.0 * progress);
+                    
+                    if (this.state.phase === 'INHALE') {
+                        this.state.breathValue = easeProgress;
+                    } else if (this.state.phase === 'EXHALE') {
+                        this.state.breathValue = 1.0 - easeProgress;
+                    } else {
+                        this.state.breathValue = 1.0; // HOLD
+                    }
+
+                    // Audio sync
+                    this.audio.update(this.state.breathValue);
+                    
+                    // UI sync
+                    this.ui.updateTimer(duration - this.state.timeInPhase);
+                    this.ui.updateProgress(progress, this.state.phase);
+
+                    // Phase transitions
+                    if (progress >= 1.0) {
+                        if (this.state.phase === 'INHALE') this.setPhase('HOLD');
+                        else if (this.state.phase === 'HOLD') this.setPhase('EXHALE');
+                        else if (this.state.phase === 'EXHALE') {
+                            if (this.state.cycle >= this.state.maxCycles) {
+                                this.end();
+                                return;
+                            } else {
+                                this.setPhase('INHALE');
+                            }
+                        }
+                    }
+                }
+
+                this.gl.render(dt, this.state.breathValue);
+                requestAnimationFrame((t) => this.loop(t));
+            }
+
+            end() {
+                this.isRunning = false;
+                this.state.phase = 'IDLE';
+                this.audio.stop();
+                this.ui.updateLabels('Complete', this.state.cycle, this.state.maxCycles);
+                this.ui.updateTimer(0);
+                this.ui.updateProgress(1.0, 'IDLE');
+                
+                setTimeout(() => {
+                    document.getElementById('init-btn').style.opacity = '1';
+                    document.getElementById('init-btn').style.pointerEvents = 'auto';
+                    document.getElementById('init-btn').innerText = "Restart";
+                    this.state.cycle = 0;
+                }, 2000);
+            }
+        }
+
+        class UIEngine {
+            constructor() {
+                this.dom = {
+                    orb: document.getElementById('orb'),
+                    phase: document.getElementById('phase-txt'),
+                    timer: document.getElementById('timer-txt'),
+                    cycle: document.getElementById('cycle-txt'),
+                    ring: document.getElementById('progress-ring')
+                };
+                this.ringCircumference = 2 * Math.PI * 145; // 911.06
+            }
+
+            showOrb() {
+                this.dom.orb.classList.add('active');
+            }
+
+            updateLabels(phase, cycle, max) {
+                this.dom.phase.style.opacity = '0';
+                this.dom.phase.style.transform = 'translateY(-10px)';
+                
+                setTimeout(() => {
+                    this.dom.phase.innerText = phase;
+                    this.dom.phase.style.opacity = '1';
+                    this.dom.phase.style.transform = 'translateY(0)';
+                }, 200);
+
+                this.dom.cycle.innerText = `Cycle ${cycle}/${max}`;
+            }
+
+            updateTimer(timeRemaining) {
+                this.dom.timer.innerText = Math.max(0, timeRemaining).toFixed(1);
+            }
+
+            updateProgress(pct, phase) {
+                let offset;
+                if (phase === 'EXHALE') {
+                    // Drain ring
+                    offset = this.ringCircumference * pct; 
+                } else if (phase === 'HOLD') {
+                    // Full ring
+                    offset = 0;
+                } else {
+                    // Fill ring
+                    offset = this.ringCircumference - (this.ringCircumference * pct);
+                }
+                this.dom.ring.style.strokeDashoffset = offset;
+            }
+
+            updateRingColor(color) {
+                this.dom.ring.style.stroke = color;
+            }
+        }
+
+        class AudioEngine {
+            constructor() {
+                this.ctx = null;
+                this.nodes = {};
+            }
+
+            init() {
+                if(this.ctx) return;
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                this.ctx = new AudioContext();
+
+                // Master Gain
+                this.nodes.master = this.ctx.createGain();
+                this.nodes.master.gain.value = 0.001;
+                this.nodes.master.connect(this.ctx.destination);
+
+                // Lowpass Filter for plush sound
+                this.nodes.filter = this.ctx.createBiquadFilter();
+                this.nodes.filter.type = 'lowpass';
+                this.nodes.filter.frequency.value = 200;
+                this.nodes.filter.Q.value = 2;
+                this.nodes.filter.connect(this.nodes.master);
+
+                // Binaural Oscillators
+                this.nodes.oscL = this.ctx.createOscillator();
+                this.nodes.oscR = this.ctx.createOscillator();
+                
+                this.nodes.oscL.type = 'sine';
+                this.nodes.oscR.type = 'triangle'; // Mixed texture
+                
+                // A2 root
+                this.nodes.oscL.frequency.value = 110.0; 
+                this.nodes.oscR.frequency.value = 112.5; // 2.5Hz beat
+
+                // Stereo Panning
+                this.nodes.panL = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : this.ctx.createGain();
+                this.nodes.panR = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : this.ctx.createGain();
+                
+                if(this.nodes.panL.pan) {
+                    this.nodes.panL.pan.value = -0.8;
+                    this.nodes.panR.pan.value = 0.8;
+                }
+
+                this.nodes.oscL.connect(this.nodes.panL).connect(this.nodes.filter);
+                this.nodes.oscR.connect(this.nodes.panR).connect(this.nodes.filter);
+
+                this.nodes.oscL.start();
+                this.nodes.oscR.start();
+
+                // Fade in
+                this.nodes.master.gain.setTargetAtTime(0.4, this.ctx.currentTime, 2.0);
+            }
+
+            update(breathValue) {
+                if(!this.ctx) return;
+                // Modulate filter frequency based on breath (200Hz to 1200Hz)
+                const targetFreq = 200 + (breathValue * 1000);
+                this.nodes.filter.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.1);
+                
+                // Modulate gain slightly for breathing dynamic
+                const targetGain = 0.2 + (breathValue * 0.3);
+                this.nodes.master.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.2);
+            }
+
+            stop() {
+                if(!this.ctx) return;
+                this.nodes.master.gain.setTargetAtTime(0.001, this.ctx.currentTime, 2.0);
+            }
+        }
+
+        class GLEngine {
+            constructor() {
+                this.canvas = document.getElementById('glcanvas');
+                this.gl = this.canvas.getContext('webgl') || this.canvas.getContext('experimental-webgl');
+                
+                if (!this.gl) {
+                    console.warn("WebGL not supported, falling back to CSS.");
+                    return; // Graceful degradation
+                }
+
+                this.program = null;
+                this.uniforms = {};
+                this.time = 0;
+                
+                this.colors = {
+                    low: { current: [0.05, 0.05, 0.1], target: [0.05, 0.05, 0.1] },
+                    high: { current: [0.1, 0.2, 0.3], target: [0.1, 0.2, 0.3] }
+                };
+
+                this.init();
+            }
+
+            init() {
+                const vsSource = document.getElementById('vertex-shader').text;
+                const fsSource = document.getElementById('fragment-shader').text;
+
+                const vertexShader = this.compileShader(this.gl.VERTEX_SHADER, vsSource);
+                const fragmentShader = this.compileShader(this.gl.FRAGMENT_SHADER, fsSource);
+
+                this.program = this.gl.createProgram();
+                this.gl.attachShader(this.program, vertexShader);
+                this.gl.attachShader(this.program, fragmentShader);
+                this.gl.linkProgram(this.program);
+
+                if (!this.gl.getProgramParameter(this.program, this.gl.LINK_STATUS)) {
+                    console.error("Shader init failed");
+                    return;
+                }
+
+                this.gl.useProgram(this.program);
+
+                // Quad geometry
+                const buffer = this.gl.createBuffer();
+                this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer);
+                this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array([
+                    -1.0, -1.0,  1.0, -1.0,  -1.0,  1.0,
+                    -1.0,  1.0,  1.0, -1.0,   1.0,  1.0
+                ]), this.gl.STATIC_DRAW);
+
+                const positionLocation = this.gl.getAttribLocation(this.program, "a_position");
+                this.gl.enableVertexAttribArray(positionLocation);
+                this.gl.vertexAttribPointer(positionLocation, 2, this.gl.FLOAT, false, 0, 0);
+
+                // Uniform locations
+                this.uniforms.resolution = this.gl.getUniformLocation(this.program, "u_resolution");
+                this.uniforms.time = this.gl.getUniformLocation(this.program, "u_time");
+                this.uniforms.breath = this.gl.getUniformLocation(this.program, "u_breath");
+                this.uniforms.colorLow = this.gl.getUniformLocation(this.program, "u_color_low");
+                this.uniforms.colorHigh = this.gl.getUniformLocation(this.program, "u_color_high");
+
+                window.addEventListener('resize', () => this.resize());
+                this.resize();
+            }
+
+            compileShader(type, source) {
+                const shader = this.gl.createShader(type);
+                this.gl.shaderSource(shader, source);
+                this.gl.compileShader(shader);
+                return shader;
+            }
+
+            resize() {
+                const dpr = window.devicePixelRatio || 1;
+                this.canvas.width = window.innerWidth * dpr;
+                this.canvas.height = window.innerHeight * dpr;
+                this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+                this.gl.uniform2f(this.uniforms.resolution, this.canvas.width, this.canvas.height);
+            }
+
+            setTargetColors(low, high) {
+                this.colors.low.target = low;
+                this.colors.high.target = high;
+            }
+
+            lerp(start, end, amt) {
+                return (1 - amt) * start + amt * end;
+            }
+
+            lerpVec3(current, target, amt) {
+                return [
+                    this.lerp(current[0], target[0], amt),
+                    this.lerp(current[1], target[1], amt),
+                    this.lerp(current[2], target[2], amt)
+                ];
+            }
+
+            render(dt, breathValue) {
+                if (!this.gl) return;
+                this.time += dt;
+                
+                // Color transition interpolation
+                this.colors.low.current = this.lerpVec3(this.colors.low.current, this.colors.low.target, dt * 2.0);
+                this.colors.high.current = this.lerpVec3(this.colors.high.current, this.colors.high.target, dt * 2.0);
+
+                this.gl.uniform1f(this.uniforms.time, this.time);
+                this.gl.uniform1f(this.uniforms.breath, breathValue);
+                this.gl.uniform3fv(this.uniforms.colorLow, this.colors.low.current);
+                this.gl.uniform3fv(this.uniforms.colorHigh, this.colors.high.current);
+
+                this.gl.drawArrays(this.gl.TRIANGLES, 0, 6);
+            }
+        }
+
+        // Boot
+        window.addEventListener('DOMContentLoaded', () => {
+            const app = new Engine();
+        });
+
+    </script>
+</body>
+</html>
